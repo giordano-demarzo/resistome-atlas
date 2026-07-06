@@ -20,7 +20,7 @@ warnings.filterwarnings("ignore")
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 INPUT = f"{ROOT}/results/temporal_diagnostics/pathogen_year_antibiotic_summary_minN_30.csv"
-NBI   = f"{ROOT}/results/nbi_projection"
+ANA   = f"{ROOT}/results/analysis"
 REF   = f"{ROOT}/data/reference"
 OUT   = f"{HERE}/data"
 os.makedirs(OUT, exist_ok=True)
@@ -64,10 +64,10 @@ def efc(X, n=3000, tol=1e-12):
         F, Q = Fn, Qn
     return F, Q
 
-def nbi_cols(R):
-    ab = list(R.columns); A = R.fillna(0).astype(float).to_numpy().T; kx = A.sum(1); ky = A.sum(0)
-    W = ((A * np.where(ky > 0, 1 / ky, 0)[None, :]) @ A.T) * np.where(kx > 0, 1 / kx, 0)[None, :]
-    W = (W + W.T) / 2; np.fill_diagonal(W, 0); return pd.DataFrame(W, index=ab, columns=ab)
+def cooc_cols(R):
+    """Co-occurrence projection onto antibiotics: W_ab = # species resistant to both a and b."""
+    ab = list(R.columns); A = R.fillna(0).astype(float).to_numpy().T
+    W = A @ A.T; np.fill_diagonal(W, 0.0); return pd.DataFrame(W, index=ab, columns=ab)
 
 def auc(y, s):
     y = np.asarray(y); s = np.asarray(s, float); n1 = y.sum(); n0 = len(y) - n1
@@ -100,7 +100,7 @@ Mv = Mfull.to_numpy(float)
 sp_net = np.array(Mfull.index); ab_net = np.array(Mfull.columns)
 
 # co-resistance weights + fitness/complexity on the pooled structural matrix
-Waa = nbi_cols(Mfull)
+Waa = cooc_cols(Mfull)
 Fg, Qg = efc(Mv)
 Fglob = pd.Series(Fg, index=sp_net)
 Qglob = pd.Series(Qg, index=ab_net)
@@ -129,7 +129,7 @@ xs = (xs - xs.min()) / (xs.ptp() or 1); ys = (ys - ys.min()) / (ys.ptp() or 1)
 LAYOUT = {n: (float(xs[i]), float(ys[i])) for i, n in enumerate(ab_net)}
 
 # ---- per-antibiotic predictive AUC (contagion predictability) --------------
-clean = pd.read_csv(f"{NBI}/clean_prediction.csv")
+clean = pd.read_csv(f"{ANA}/clean_prediction.csv")
 abx_auc = {}
 for a, grp in clean.groupby("Antibiotic"):
     v = auc(grp.label, grp.rho_abx)
@@ -202,7 +202,7 @@ print("[4] forward resistance-risk forecast (history -> 2025) ...")
 propR_all = win(2004, 2024)
 Rh = (rca_val(propR_all) >= 1)
 Rh0 = Rh.astype(float)
-Wf = nbi_cols(Rh); Wf_s = Wf.sum(1)
+Wf = cooc_cols(Rh); Wf_s = Wf.sum(1)
 # calibrate rho_abx -> probability with a monotone logistic fit on the back-test
 from sklearn.linear_model import LogisticRegression
 cal = LogisticRegression()
@@ -268,8 +268,8 @@ for s in sorted(df.Species.unique()):
 
 # ================================================================ META
 print("[5] meta / headline stats ...")
-nest = pd.read_csv(f"{NBI}/nestedness_stats.csv").iloc[0].to_dict()
-val = pd.read_csv(f"{NBI}/validation_stats.csv").iloc[0].to_dict()
+nest = pd.read_csv(f"{ANA}/nestedness_stats.csv").iloc[0].to_dict()
+val = pd.read_csv(f"{ANA}/validation_stats.csv").iloc[0].to_dict()
 pooled_auc_abx = auc(clean.label, clean.rho_abx)
 pooled_auc_prev = auc(clean.label, clean.prev)
 meta = dict(
